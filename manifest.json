@@ -1,0 +1,45 @@
+{
+    "manifest_version": 3,
+    "name": "Gemini Image Downloader",
+    "version": "1.2.0",
+    "description": "Download all images from Gemini My Stuff page in high resolution",
+    "permissions": [
+        "activeTab",
+        "scripting",
+        "downloads"
+    ],
+    "host_permissions": [
+        "https://gemini.google.com/*",
+        "https://*.googleusercontent.com/*"
+    ],
+    "action": {
+        "default_popup": "popup.html",
+        "default_icon": {
+            "16": "icons/icon16.png",
+            "48": "icons/icon48.png",
+            "128": "icons/icon128.png"
+        }
+    },
+    "icons": {
+        "16": "icons/icon16.png",
+        "48": "icons/icon48.png",
+        "128": "icons/icon128.png"
+    },
+    "content_scripts": [
+        {
+            "matches": [
+                "https://gemini.google.com/*"
+            ],
+            "js": [
+                "content.js"
+            ],
+            "run_at": "document_idle"
+        }
+    ],
+    "background": {
+        "service_worker": "background.js"
+    },
+    "content_security_policy": {
+        "extension_pages": "script-src 'self'; object-src 'self'; img-src 'self' https://*.googleusercontent.com https://*.google.com https://lh3.google.com https://lh4.google.com https://lh5.google.com https://lh6.google.com data:;"
+    }
+}
