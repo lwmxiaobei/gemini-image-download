@@ -27,7 +27,19 @@ document.addEventListener('DOMContentLoaded', async () => {
         return;
     }
 
-    updateStatus('ready', '准备就绪', '点击"扫描图片"开始');
+    // Detect page type
+    const isMyStuffPage = tab.url.includes('/mystuff');
+    const sessionMatch = tab.url.match(/\/app\/([a-z0-9]+)$/i);
+    const isSessionPage = sessionMatch !== null;
+
+    if (isSessionPage) {
+        const sessionId = sessionMatch[1];
+        updateStatus('ready', '已进入会话页面', `Session: ${sessionId.substring(0, 8)}...`);
+    } else if (isMyStuffPage) {
+        updateStatus('ready', '准备就绪', '点击"扫描图片"开始');
+    } else {
+        updateStatus('ready', '准备就绪', '点击"扫描图片"开始');
+    }
 });
 
 // Event Listeners
@@ -78,46 +90,113 @@ function findAllGeminiImages() {
     console.log('Scanning for Gemini images...');
     console.log('Current URL:', window.location.href);
 
-    // Method 1: Find library-item-card elements (mystuff page structure)
-    const libraryCards = document.querySelectorAll('.library-item-card, [role="button"][aria-label*="Preview"]');
-    console.log(`Found ${libraryCards.length} library cards`);
+    // Detect page type
+    const isMyStuffPage = window.location.pathname.includes('/mystuff');
+    const isSessionPage = /\/app\/[a-z0-9]+$/i.test(window.location.pathname);
 
-    libraryCards.forEach((card, index) => {
-        const img = card.querySelector('img');
-        if (!img) return;
+    if (isSessionPage) {
+        console.log('Detected Session page, scanning for conversation images...');
 
-        const src = img.src;
-        if (!src || !src.includes('googleusercontent.com')) return;
-        if (seen.has(src)) return;
-        seen.add(src);
+        // Try to find content container (bard-sidenav-content or mat-sidenav-content for small screens)
+        let contentContainer = document.querySelector('bard-sidenav-content');
 
-        images.push({
-            index,
-            thumbnailUrl: src,
-            alt: img.alt || card.getAttribute('aria-label') || 'Gemini Image',
-            // Store a selector to find this card again
-            cardSelector: `.library-item-card:nth-child(${index + 1})`,
-            cardIndex: index
+        if (!contentContainer) {
+            // On small screens, images may be inside mat-sidenav-content instead
+            console.log('bard-sidenav-content not found, trying mat-sidenav-content...');
+            contentContainer = document.querySelector('mat-sidenav-content');
+        }
+
+        if (!contentContainer) {
+            console.log('ERROR: No sidenav-content container found on this page');
+            // Try scanning the whole page as fallback
+            console.log('Falling back to scanning entire page...');
+            document.querySelectorAll('img').forEach((img, index) => {
+                const src = img.src;
+                if (!src) return;
+                if (!src.includes('googleusercontent.com')) return;
+                const excludePatterns = ['avatar', 'profile', 'icon', 'logo', 'favicon', '/a/'];
+                if (excludePatterns.some(p => src.toLowerCase().includes(p.toLowerCase()))) return;
+                if (seen.has(src)) return;
+                seen.add(src);
+                images.push({
+                    index: images.length,
+                    thumbnailUrl: src,
+                    alt: img.alt || 'Gemini Generated Image',
+                    cardIndex: images.length,
+                    isSessionImage: true
+                });
+            });
+            console.log('Fallback found', images.length, 'images');
+            return images;
+        }
+
+        console.log('Found bard-sidenav-content, scanning images...');
+
+        contentContainer.querySelectorAll('img').forEach((img, index) => {
+            const src = img.src;
+            if (!src) return;
+
+            // Filter for googleusercontent images (AI generated)
+            if (!src.includes('googleusercontent.com')) return;
+
+            // Exclude avatars, profiles, icons
+            const excludePatterns = ['avatar', 'profile', 'icon', 'logo', 'favicon', '/a/'];
+            if (excludePatterns.some(p => src.toLowerCase().includes(p.toLowerCase()))) return;
+
+            if (seen.has(src)) return;
+            seen.add(src);
+
+            images.push({
+                index: images.length,
+                thumbnailUrl: src,
+                alt: img.alt || 'Gemini Generated Image',
+                cardIndex: images.length,
+                isSessionImage: true
+            });
         });
-    });
+    } else {
+        // My Stuff page or other pages - use original method
+        console.log('Scanning library cards...');
 
-    // Method 2: If no library cards, find all googleusercontent images
-    if (images.length === 0) {
-        console.log('No library cards found, trying to find images directly...');
-        document.querySelectorAll('img').forEach((img, index) => {
+        const libraryCards = document.querySelectorAll('.library-item-card, [role="button"][aria-label*="Preview"]');
+        console.log(`Found ${libraryCards.length} library cards`);
+
+        libraryCards.forEach((card, index) => {
+            const img = card.querySelector('img');
+            if (!img) return;
+
             const src = img.src;
             if (!src || !src.includes('googleusercontent.com')) return;
-            if (src.includes('avatar') || src.includes('profile') || src.includes('/a/')) return;
             if (seen.has(src)) return;
             seen.add(src);
 
             images.push({
                 index,
                 thumbnailUrl: src,
-                alt: img.alt || 'Gemini Image',
+                alt: img.alt || card.getAttribute('aria-label') || 'Gemini Image',
+                cardSelector: `.library-item-card:nth-child(${index + 1})`,
                 cardIndex: index
             });
         });
+
+        // Fallback if no library cards found
+        if (images.length === 0) {
+            console.log('No library cards found, trying to find images directly...');
+            document.querySelectorAll('img').forEach((img, index) => {
+                const src = img.src;
+                if (!src || !src.includes('googleusercontent.com')) return;
+                if (src.includes('avatar') || src.includes('profile') || src.includes('/a/')) return;
+                if (seen.has(src)) return;
+                seen.add(src);
+
+                images.push({
+                    index,
+                    thumbnailUrl: src,
+                    alt: img.alt || 'Gemini Image',
+                    cardIndex: index
+                });
+            });
+        }
     }
 
     console.log(`Found ${images.length} images:`, images);
@@ -215,8 +294,10 @@ async function downloadAllImages() {
             failed++;
         }
 
-        // Wait between downloads to allow page navigation
-        await new Promise(r => setTimeout(r, 2000));
+        // Wait between downloads to ensure each download completes
+        // Session images need more time for hover->toolbar->click sequence
+        const waitTime = img.isSessionImage ? 2500 : 2000;
+        await new Promise(r => setTimeout(r, waitTime));
     }
 
     // Complete
@@ -228,8 +309,14 @@ async function downloadAllImages() {
 }
 
 async function downloadSingleImage(imageData) {
-    const { cardIndex, thumbnailUrl } = imageData;
+    const { cardIndex, thumbnailUrl, isSessionImage } = imageData;
 
+    // For session images, download directly using enhanced URL
+    if (isSessionImage) {
+        return await downloadSessionImage(imageData);
+    }
+
+    // For My Stuff page images, use the original card-clicking approach
     // Step 1: Click the card to open the detail view
     await chrome.scripting.executeScript({
         target: { tabId: currentTab.id },
@@ -258,6 +345,306 @@ async function downloadSingleImage(imageData) {
     await new Promise(r => setTimeout(r, 500));
 
     return results[0].result;
+}
+
+// Download session image by hovering and clicking the download button directly
+async function downloadSessionImage(imageData) {
+    const { thumbnailUrl, index } = imageData;
+
+    try {
+        // Directly hover over the image and click its download button
+        const results = await chrome.scripting.executeScript({
+            target: { tabId: currentTab.id },
+            function: hoverAndClickDownload,
+            args: [thumbnailUrl, index]
+        });
+
+        return results[0].result;
+    } catch (error) {
+        console.error('Session image download error:', error);
+        return false;
+    }
+}
+
+// Hover over the image to show toolbar, then click the download button
+function hoverAndClickDownload(thumbnailUrl, index) {
+    return new Promise((resolve) => {
+        console.log(`Processing session image ${index + 1}, URL: ${thumbnailUrl.substring(0, 50)}...`);
+
+        // Try bard-sidenav-content first, then mat-sidenav-content for small screens
+        let contentContainer = document.querySelector('bard-sidenav-content');
+        if (!contentContainer) {
+            contentContainer = document.querySelector('mat-sidenav-content');
+        }
+        if (!contentContainer) {
+            console.log('No sidenav-content container found');
+            resolve(false);
+            return;
+        }
+        console.log('Using container:', contentContainer.tagName);
+
+        // First, dispatch mouseleave on all images to clear any previous hover state
+        const allContentImages = contentContainer.querySelectorAll('img');
+        allContentImages.forEach(img => {
+            const leaveEvent = new MouseEvent('mouseleave', {
+                bubbles: true,
+                cancelable: true,
+                view: window
+            });
+            img.dispatchEvent(leaveEvent);
+            if (img.parentElement) {
+                img.parentElement.dispatchEvent(leaveEvent);
+            }
+        });
+
+        // Find the target image
+        let targetImg = null;
+        const images = contentContainer.querySelectorAll('img');
+
+        for (const img of images) {
+            if (img.src === thumbnailUrl || img.src.includes(thumbnailUrl.split('=')[0])) {
+                targetImg = img;
+                break;
+            }
+        }
+
+        // Fallback: find by index
+        if (!targetImg) {
+            const allImages = Array.from(contentContainer.querySelectorAll('img')).filter(img => {
+                const src = img.src;
+                if (!src || !src.includes('googleusercontent.com')) return false;
+                const excludePatterns = ['avatar', 'profile', 'icon', 'logo', 'favicon', '/a/'];
+                return !excludePatterns.some(p => src.toLowerCase().includes(p.toLowerCase()));
+            });
+            targetImg = allImages[index];
+        }
+
+        if (!targetImg) {
+            console.log('Could not find target image at index', index);
+            resolve(false);
+            return;
+        }
+
+        console.log('Found target image, scrolling into view...');
+
+        // Scroll image into view
+        targetImg.scrollIntoView({ behavior: 'instant', block: 'center' });
+
+        // Wait a bit after scrolling
+        setTimeout(() => {
+            // Find the image container (parent element that contains the toolbar)
+            // Go up multiple levels to find the container with the toolbar
+            let imageContainer = targetImg.closest('[class*="image-wrapper"]') ||
+                targetImg.closest('[class*="image-container"]') ||
+                targetImg.closest('[class*="image"]') ||
+                targetImg.closest('[class*="generated"]') ||
+                targetImg.closest('[class*="response"]');
+
+            // If still not found, traverse up manually
+            if (!imageContainer) {
+                let parent = targetImg.parentElement;
+                for (let i = 0; i < 5 && parent; i++) {
+                    imageContainer = parent;
+                    parent = parent.parentElement;
+                }
+            }
+
+            console.log('Image container:', imageContainer?.className || 'direct parent');
+
+            // Dispatch hover events to show the toolbar
+            const hoverEvents = ['mouseenter', 'mouseover', 'mousemove'];
+            hoverEvents.forEach(eventType => {
+                const event = new MouseEvent(eventType, {
+                    bubbles: true,
+                    cancelable: true,
+                    view: window,
+                    clientX: targetImg.getBoundingClientRect().left + 50,
+                    clientY: targetImg.getBoundingClientRect().top + 50
+                });
+                targetImg.dispatchEvent(event);
+                if (imageContainer) {
+                    imageContainer.dispatchEvent(event);
+                }
+            });
+
+            // Wait longer for toolbar to appear
+            setTimeout(() => {
+                // Look for download button near this image
+                let downloadBtn = null;
+                const imgRect = targetImg.getBoundingClientRect();
+                console.log('Image position:', imgRect.top, imgRect.left);
+
+                // Method 1: Find within image container
+                if (imageContainer) {
+                    const downloadIcon = imageContainer.querySelector('mat-icon[fonticon="download"]');
+                    if (downloadIcon) {
+                        downloadBtn = downloadIcon.closest('button') || downloadIcon.parentElement;
+                        console.log('Found download button in container');
+                    }
+
+                    if (!downloadBtn) {
+                        const iconByName = imageContainer.querySelector('mat-icon[data-mat-icon-name="download"]');
+                        if (iconByName) {
+                            downloadBtn = iconByName.closest('button') || iconByName.parentElement;
+                            console.log('Found download button by icon name');
+                        }
+                    }
+                }
+
+                // Method 2: Find the closest visible download button to this image
+                if (!downloadBtn) {
+                    const allDownloadIcons = contentContainer.querySelectorAll('mat-icon[fonticon="download"]');
+                    console.log('Total download icons found:', allDownloadIcons.length);
+
+                    // Find the closest download button to the target image
+                    let minDistance = Infinity;
+
+                    allDownloadIcons.forEach((icon, idx) => {
+                        const iconRect = icon.getBoundingClientRect();
+                        // Only consider visible icons (non-zero size and on screen)
+                        if (iconRect.width === 0 || iconRect.height === 0) return;
+                        if (iconRect.top < 0 || iconRect.top > window.innerHeight) return;
+
+                        const distance = Math.abs(iconRect.top - imgRect.top) + Math.abs(iconRect.left - imgRect.left);
+                        console.log(`Icon ${idx} distance: ${distance}, visible: true`);
+
+                        // The download button should be relatively close to the image
+                        if (distance < minDistance && distance < 500) {
+                            minDistance = distance;
+                            downloadBtn = icon.closest('button') || icon.parentElement;
+                        }
+                    });
+                }
+
+                // Method 3: Try to find by traversing from the image
+                if (!downloadBtn) {
+                    let searchNode = targetImg.parentElement;
+                    for (let i = 0; i < 8 && searchNode && !downloadBtn; i++) {
+                        const icon = searchNode.querySelector('mat-icon[fonticon="download"]');
+                        if (icon) {
+                            downloadBtn = icon.closest('button') || icon.parentElement;
+                            console.log('Found download button by traversing, level:', i);
+                        }
+                        searchNode = searchNode.parentElement;
+                    }
+                }
+
+                if (downloadBtn) {
+                    // Check if the button is disabled, wait for it to become enabled
+                    const waitForEnabled = () => {
+                        return new Promise((resolveWait) => {
+                            const checkInterval = setInterval(() => {
+                                // Check if button is enabled (not disabled)
+                                const isDisabled = downloadBtn.disabled ||
+                                    downloadBtn.classList.contains('mat-button-disabled') ||
+                                    downloadBtn.getAttribute('aria-disabled') === 'true' ||
+                                    downloadBtn.hasAttribute('disabled');
+
+                                if (!isDisabled) {
+                                    clearInterval(checkInterval);
+                                    resolveWait(true);
+                                }
+                            }, 200);
+
+                            // Timeout after 10 seconds
+                            setTimeout(() => {
+                                clearInterval(checkInterval);
+                                console.log('Timeout waiting for button to be enabled');
+                                resolveWait(true); // Still proceed
+                            }, 10000);
+                        });
+                    };
+
+                    // Wait for button to be enabled first
+                    waitForEnabled().then(() => {
+                        console.log('Clicking download button for image', index + 1);
+                        downloadBtn.click();
+
+                        // Wait for download to complete by checking when buttons become enabled again
+                        const waitForDownloadComplete = () => {
+                            return new Promise((resolveDownload) => {
+                                let phase = 'waiting_for_disabled'; // First wait for buttons to become disabled
+                                let checkCount = 0;
+                                const maxChecks = 120; // Max 60 seconds (120 * 500ms)
+
+                                const checkInterval = setInterval(() => {
+                                    checkCount++;
+
+                                    // Find any download button in the container
+                                    const allDownloadIcons = contentContainer.querySelectorAll('mat-icon[fonticon="download"]');
+                                    if (allDownloadIcons.length === 0) {
+                                        clearInterval(checkInterval);
+                                        resolveDownload(true);
+                                        return;
+                                    }
+
+                                    // Check if ANY button is disabled
+                                    let anyButtonDisabled = false;
+                                    let anyButtonEnabled = false;
+
+                                    allDownloadIcons.forEach(icon => {
+                                        const btn = icon.closest('button') || icon.parentElement;
+                                        if (!btn) return;
+
+                                        const isDisabled = btn.disabled ||
+                                            btn.classList.contains('mat-button-disabled') ||
+                                            btn.getAttribute('aria-disabled') === 'true' ||
+                                            btn.hasAttribute('disabled') ||
+                                            btn.classList.contains('cdk-focused') === false && btn.style.pointerEvents === 'none';
+
+                                        if (isDisabled) {
+                                            anyButtonDisabled = true;
+                                        } else {
+                                            anyButtonEnabled = true;
+                                        }
+                                    });
+
+                                    console.log(`Check ${checkCount}: phase=${phase}, anyDisabled=${anyButtonDisabled}, anyEnabled=${anyButtonEnabled}`);
+
+                                    if (phase === 'waiting_for_disabled') {
+                                        // First, wait for buttons to become disabled (download started)
+                                        if (anyButtonDisabled) {
+                                            console.log('Download started - buttons are now disabled');
+                                            phase = 'waiting_for_enabled';
+                                        } else if (checkCount >= 10) {
+                                            // If buttons don't become disabled after 5 seconds, maybe download started immediately
+                                            console.log('Buttons never became disabled, assuming download started');
+                                            phase = 'waiting_for_enabled';
+                                        }
+                                    } else if (phase === 'waiting_for_enabled') {
+                                        // Then, wait for ALL buttons to become enabled again (download complete)
+                                        if (!anyButtonDisabled && anyButtonEnabled) {
+                                            clearInterval(checkInterval);
+                                            console.log('Download complete - all buttons are enabled again');
+                                            // Add extra delay to ensure download is fully complete
+                                            setTimeout(() => resolveDownload(true), 500);
+                                            return;
+                                        }
+                                    }
+
+                                    if (checkCount >= maxChecks) {
+                                        clearInterval(checkInterval);
+                                        console.log('Timeout waiting for download to complete');
+                                        resolveDownload(true);
+                                    }
+                                }, 500);
+                            });
+                        };
+
+                        // Start checking immediately after clicking
+                        waitForDownloadComplete().then(() => {
+                            resolve(true);
+                        });
+                    });
+                } else {
+                    console.log('Download button not found for image', index + 1);
+                    // Log DOM structure for debugging
+                    console.log('Image parent structure:', targetImg.parentElement?.outerHTML?.substring(0, 200));
+                    resolve(false);
+                }
+            }, 800); // Increased wait time for toolbar
+        }, 300); // Wait after scroll
+    });
 }
 
 // Click the library card by index or by finding the image with matching src

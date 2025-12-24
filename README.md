@@ -1,13 +1,14 @@
 # Gemini Image Downloader
 
-A Chrome extension to batch download all AI-generated images from [Gemini My Stuff](https://gemini.google.com/u/1/mystuff) page.
+A Chrome extension to batch download all AI-generated images from [Gemini My Stuff](https://gemini.google.com/u/1/mystuff) page or any Gemini session page.
 
 ## Features
 
-- 🔍 **Scan Images** - Automatically detect all generated images on the My Stuff page
+- 🔍 **Scan Images** - Automatically detect all generated images on the page
 - ✅ **Select/Deselect** - Choose which images to download with select all/deselect all options
-- 📥 **Batch Download** - Download selected images by clicking the native download button
+- 📥 **Batch Download** - Download selected images in high resolution
 - 📊 **Progress Tracking** - Real-time download progress display
+- 🔗 **Session Support** - Download images directly from any Gemini session (e.g., `/app/{sessionId}`)
 
 ## Installation
 
@@ -18,11 +19,19 @@ A Chrome extension to batch download all AI-generated images from [Gemini My Stu
 
 ## Usage
 
+### From My Stuff Page
 1. Open [Gemini My Stuff](https://gemini.google.com/u/1/mystuff) page
 2. Click the extension icon in Chrome toolbar
 3. Click **Scan Images** to detect all images
 4. Select/deselect images as needed
 5. Click **Download All** to start downloading
+
+### From Session Page
+1. Open any Gemini session page (e.g., `https://gemini.google.com/u/1/app/acc45674502d69bd`)
+2. Click the extension icon in Chrome toolbar
+3. Click **Scan Images** to detect images in the conversation
+4. Select/deselect images as needed
+5. Click **Download All** to download in original resolution
 
 ## How it Works
 
